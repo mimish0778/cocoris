@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChoChomeIndex } from '../core/chochome';
 import type { EvacuationAnswer, EvacuationIndex } from '../core/evacuation';
 import { TOTAL_CHOCHOME } from '../core/scoring';
+import { DASH_SOLID, DASH_STRAIGHT, ROUTE_ATTRIBUTION, fetchWalkingRoute } from './routing';
 
 /**
  * 詳細画面の上部に出す地図。「結局どう避難するのか」を一目で示すのが役目。
@@ -11,15 +12,6 @@ import { TOTAL_CHOCHOME } from '../core/scoring';
  * 出すものを絞る。ハザードの塗り・現在地・避難場所・そこまでの経路だけ。
  * レイヤの選択肢は置かない。「何を見ればいいのか分からない」を再生産しないため。
  */
-
-/**
- * OpenRouteService の鍵。無ければ直線にフォールバックする。
- *
- * Mapbox ではなく ORS を使う。Mapbox はトークン発行にクレジットカード登録が必須だが、
- * ORS（HeiGIT運営、非営利）はメールアドレスだけで無料枠（1日2,500件）が使える。
- * カードを登録していないので、鍵が漏れても金銭被害が発生しない。
- */
-const ORS_TOKEN: string | undefined = import.meta.env.VITE_ORS_TOKEN;
 
 type RouteState =
   | { kind: 'none' }
@@ -66,9 +58,7 @@ export function EvacuationMap({
             maxzoom: 18,
             attribution:
               '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>｜地域危険度: 東京都（CC BY 4.0）を加工｜避難場所: 東京都（CC BY 4.0）' +
-              (ORS_TOKEN
-                ? '｜経路: <a href="https://openrouteservice.org/">openrouteservice</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                : ''),
+              ROUTE_ATTRIBUTION,
           },
           chochome: { type: 'geojson', data: index.featureCollection },
           sites: {
@@ -119,8 +109,8 @@ export function EvacuationMap({
             paint: {
               'line-color': '#12467f',
               'line-width': 4,
-              // 鍵が無いときは点線にして、道なりではないことを見た目でも示す
-              'line-dasharray': ORS_TOKEN ? [1, 0] : [2, 1.6],
+              // 直線（フォールバック）のあいだは点線にして、道なりではないことを見た目でも示す
+              'line-dasharray': DASH_STRAIGHT,
             },
           },
         ],
@@ -173,7 +163,7 @@ export function EvacuationMap({
     }
   }, [ready, lat, lng, dest]);
 
-  // 経路。鍵があれば道なり、無ければ直線
+  // 経路。まず直線を出し、徒歩経路が取れたら道なりに差し替える
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
@@ -203,65 +193,21 @@ export function EvacuationMap({
       ],
     };
     src.setData(straight);
+    m.setPaintProperty('route', 'line-dasharray', DASH_STRAIGHT);
     onRouteState?.({ kind: 'straight' });
 
-    if (!ORS_TOKEN) return;
+    const ctrl = new AbortController();
+    fetchWalkingRoute({ lng, lat }, dest, ctrl.signal).then((route) => {
+      if (ctrl.signal.aborted || !route) return;
+      src.setData({ type: 'FeatureCollection', features: [route.feature] });
+      m.setPaintProperty('route', 'line-dasharray', DASH_SOLID);
+      onRouteState?.({ kind: 'walking', meters: route.meters, minutes: route.minutes });
+    });
 
-    let cancelled = false;
-
-    // openrouteservice は api.heigit.org への統合を告知しているが、実測時点で
-    // /v2/directions/foot-walking/geojson は 404 だった（旧URLは正常応答）。
-    // 移行が完了していないと見て、確認できている旧URLを使う。
-    fetch('https://api.openrouteservice.org/v2/directions/foot-walking/geojson', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        Authorization: ORS_TOKEN,
-      },
-      body: JSON.stringify({
-        // ORS は [経度, 緯度] の順
-        coordinates: [
-          [lng, lat],
-          [dest.lng, dest.lat],
-        ],
-      }),
-    })
-      .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(e))))
-      .then((geojson: GeoRouteResponse) => {
-        if (cancelled) return;
-        const feature = geojson.features?.[0];
-        // properties = { segments, way_points, summary } という並び。実測して確認済み
-        const summary = feature?.properties?.summary;
-        if (!feature || !summary) return;
-
-        src.setData({ type: 'FeatureCollection', features: [feature] });
-        onRouteState?.({
-          kind: 'walking',
-          meters: Math.round(summary.distance),
-          minutes: Math.max(1, Math.round(summary.duration / 60)),
-        });
-      })
-      .catch((e: unknown) => {
-        // 経路が取れなくても直線は既に出ている。上限超過やネットワークエラーで落ちても致命的にしない
-        console.error('[evacmap] ORS directions failed', e);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    return () => ctrl.abort();
   }, [ready, lat, lng, dest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={container} className="map map--evac" />;
 }
 
-/** openrouteservice /v2/directions/{profile}/geojson のレスポンス形（実測して確認済み。使う分だけ） */
-interface GeoRouteResponse {
-  features?: {
-    type: 'Feature';
-    geometry: { type: 'LineString'; coordinates: [number, number][] };
-    properties: { summary?: { distance: number; duration: number } };
-  }[];
-}
-
-export const HAS_ORS_TOKEN = Boolean(ORS_TOKEN);
 export type { RouteState };

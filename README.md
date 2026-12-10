@@ -74,14 +74,14 @@ VITE_GEMINI_TOKEN=GeminiのAPIキー
 
 | 変数 | 用途 | 未設定のとき |
 |---|---|---|
-| `VITE_ORS_TOKEN` | [openrouteservice](https://openrouteservice.org/) の徒歩ルート検索で、道に沿った避難経路を描く | 直線を点線で描き、「実際の道のりではありません」と表示する |
+| `VITE_ORS_TOKEN` | [openrouteservice](https://openrouteservice.org/) の徒歩ルート検索で、道に沿った避難経路を描く | 鍵不要の [FOSSGIS OSRM](https://routing.openstreetmap.de/)（徒歩）で経路を描く。どちらも失敗したときだけ直線を点線で描き、「実際の道のりではありません」と表示する |
 | `VITE_GEMINI_TOKEN` | Gemini（`gemini-2.5-flash-lite`）で、選んだ場所の危険性を乳幼児連れの親向けに 2〜3 文で説明する | 詳細シートにアドバイス本文を表示しない |
 
 - openrouteservice のキーは https://openrouteservice.org/dev/#/signup でアカウントを作ると発行できます。Gemini のキーは [Google AI Studio](https://aistudio.google.com/) で発行します。
 - 環境変数は開発サーバーの起動時とビルド時にだけ読み込まれます。変更したら再起動してください。
 - `.env.local` は `.gitignore` に含まれているため、コミットされません。
 
-**キーは公開されます。** 静的サイトなので、ビルド時に埋め込んだキーは配信された JavaScript から誰でも読めます。カードを登録していない無料プランのキーを使ってください。openrouteservice の呼び出しが失敗した場合（上限超過など）は、自動的に直線表示に戻ります。Gemini がレート制限（HTTP 429）を返した場合は、3 秒後に 1 回だけ再試行します。
+**キーは公開されます。** 静的サイトなので、ビルド時に埋め込んだキーは配信された JavaScript から誰でも読めます。カードを登録していない無料プランのキーを使ってください。openrouteservice の呼び出しが失敗した場合（上限超過など）は FOSSGIS OSRM に切り替え、それも失敗したときだけ直線表示に戻ります。Gemini がレート制限（HTTP 429）を返した場合は、3 秒後に 1 回だけ再試行します。
 
 ## 使い方
 
@@ -141,6 +141,7 @@ Google タイムラインは現在、端末内に保存される仕組みにな�
 |---|---|---|
 | 国土地理院（地理院タイル） | 表示している地図の範囲 | 地図を表示している間 |
 | openrouteservice | 経路の出発地（現在地または選んだ場所）と避難場所の座標 | `VITE_ORS_TOKEN` を設定して経路を表示したとき |
+| FOSSGIS OSRM（routing.openstreetmap.de） | 経路の出発地（現在地または選んだ場所）と避難場所の座標 | `VITE_ORS_TOKEN` が未設定か、openrouteservice が失敗したときに経路を表示したとき |
 | Google（Gemini API） | 選んだ場所の町丁目名と危険度の数値 | `VITE_GEMINI_TOKEN` を設定して詳細シートを開いたとき |
 
 現在地タブとアンケートタブはブラウザの位置情報（`navigator.geolocation`）を使います。取得した座標は避難場所の判定に使うだけで、経路検索を除いて外部には送りません。

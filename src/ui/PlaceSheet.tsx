@@ -6,7 +6,7 @@ import { walkMinutes } from '../core/evacuation';
 import { currentSeason, explainRisk, seasonLabel } from '../core/explain';
 import { dangerPercentile, toStars } from '../core/scoring';
 import type { PlaceScore } from '../core/scoring';
-import { EvacuationMap, HAS_ORS_TOKEN, type RouteState } from './EvacuationMap';
+import { EvacuationMap, type RouteState } from './EvacuationMap';
 import { GeminiComment } from './GeminiComment';
 import { RiskLevel } from './RiskIcon';
 
@@ -169,10 +169,6 @@ export function PlaceSheet({
               <RiskLevel value={toStars(dangerPercentile(c.difficultyOrder))} />
             </Row>
           </>
-        )}
-
-        {!HAS_ORS_TOKEN && (
-          <p className="note">経路は直線表示です（経路探索の鍵が未設定）。</p>
         )}
 
         <div className="sheet__actions">

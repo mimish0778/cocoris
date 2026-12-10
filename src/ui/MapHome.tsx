@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChoChomeIndex } from '../core/chochome';
 import type { EvacuationAnswer, EvacuationIndex, EvacuationSite } from '../core/evacuation';
 import { TOTAL_CHOCHOME } from '../core/scoring';
+import { DASH_SOLID, DASH_STRAIGHT, ROUTE_ATTRIBUTION, fetchWalkingRoute } from './routing';
 import type { SurveyData } from './storage';
 
-const ORS_TOKEN: string | undefined = import.meta.env.VITE_ORS_TOKEN;
 
 /** 開発者モード用の仮置き座標（東京・上野） */
 const DEV_POS = { lat: 35.7130, lng: 139.7770 };
@@ -62,9 +62,7 @@ export function MapHome({
             maxzoom: 18,
             attribution:
               '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>｜地域危険度: 東京都（CC BY 4.0）を加工｜避難場所: 東京都（CC BY 4.0）' +
-              (ORS_TOKEN
-                ? '｜経路: <a href="https://openrouteservice.org/">openrouteservice</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                : ''),
+              ROUTE_ATTRIBUTION,
           },
           chochome: {
             type: 'geojson',
@@ -102,7 +100,7 @@ export function MapHome({
             paint: {
               'line-color': '#c2185b',
               'line-width': 4,
-              'line-dasharray': ORS_TOKEN ? [1, 0] : [2, 1.6],
+              'line-dasharray': DASH_STRAIGHT,
             },
           },
         ],
@@ -210,26 +208,17 @@ export function MapHome({
     });
     setRouteState({ kind: 'straight', distanceM: answer?.kind === 'evacuate' ? answer.distanceM : 0 });
 
-    if (!ORS_TOKEN) return;
-    let cancelled = false;
+    m.setPaintProperty('route', 'line-dasharray', DASH_STRAIGHT);
 
-    fetch('https://api.openrouteservice.org/v2/directions/foot-walking/geojson', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8', Authorization: ORS_TOKEN },
-      body: JSON.stringify({ coordinates: [[lng, lat], [dest.lng, dest.lat]] }),
-    })
-      .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(e))))
-      .then((geojson: GeoRouteResponse) => {
-        if (cancelled) return;
-        const feature = geojson.features?.[0];
-        const summary = feature?.properties?.summary;
-        if (!feature || !summary) return;
-        src.setData({ type: 'FeatureCollection', features: [feature] });
-        setRouteState({ kind: 'ok', meters: Math.round(summary.distance), minutes: Math.max(1, Math.round(summary.duration / 60)) });
-      })
-      .catch((e: unknown) => { console.error('[maphome] ORS failed', e); });
+    const ctrl = new AbortController();
+    fetchWalkingRoute({ lng, lat }, dest, ctrl.signal).then((route) => {
+      if (ctrl.signal.aborted || !route) return;
+      src.setData({ type: 'FeatureCollection', features: [route.feature] });
+      m.setPaintProperty('route', 'line-dasharray', DASH_SOLID);
+      setRouteState({ kind: 'ok', meters: route.meters, minutes: route.minutes });
+    });
 
-    return () => { cancelled = true; };
+    return () => ctrl.abort();
   }, [ready, geo, dest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -387,12 +376,4 @@ function AmenityBadge({ label, value, alert }: { label: string; value: boolean |
       {prefix} {label}
     </span>
   );
-}
-
-interface GeoRouteResponse {
-  features?: {
-    type: 'Feature';
-    geometry: { type: 'LineString'; coordinates: [number, number][] };
-    properties: { summary?: { distance: number; duration: number } };
-  }[];
 }

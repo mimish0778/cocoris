@@ -412,6 +412,8 @@ function SettingsOverlay({
             <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer">地理院タイル</a>
             （国土地理院）／経路探索：
             <a href="https://openrouteservice.org/" target="_blank" rel="noreferrer">openrouteservice</a>
+            ／
+            <a href="https://routing.openstreetmap.de/" target="_blank" rel="noreferrer">FOSSGIS OSRM</a>
             、©{' '}
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
             {' '}contributors（ODbL）
